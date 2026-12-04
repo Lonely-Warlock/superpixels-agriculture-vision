@@ -1,0 +1,24 @@
+# Tema claro e escuro. A interface segue o tema do sistema; para trocar,
+# use o menu ⋮ (canto superior direito) → Settings → Theme.
+
+[theme.light]
+# Azul do modelo IMScience / PPGINF
+primaryColor = "#379fdd"
+
+[theme.dark]
+primaryColor = "#59c1ff"
+backgroundColor = "#0f1720"
+secondaryBackgroundColor = "#18222e"
+textColor = "#e6eaee"
+
+[theme.dark.sidebar]
+backgroundColor = "#141d27"
+
+[client]
+toolbarMode = "viewer"
+
+[server]
+maxUploadSize = 50
+
+[browser]
+gatherUsageStats = false
