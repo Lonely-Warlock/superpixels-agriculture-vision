@@ -14,6 +14,10 @@ O repositório tem duas partes:
 - **Interface de demonstração** (`app.py`): segmenta um tile com os métodos escolhidos,
   calcula as métricas do experimento e mostra onde cada método acerta a anomalia.
   Também exibe o ranking final e, com os CSVs do experimento, o mIoU por escala e o IoU por classe.
+- **Achados** (página da interface): os seis resultados centrais do TCC, um por aba —
+  a grade vence porque o mIoU mede vazamento, o vazamento visto num tile, o efeito da
+  classe, o SLIC que vira grade, o NIR e a inversão com gabarito exato. Funciona sem o
+  dataset; com ele, a aba de vazamento usa o tile real de *endrow* do artigo.
 - **Experimento** (`run_experiment.py`): roda os 10 métodos sobre um split inteiro do
   Agriculture-Vision e grava os resultados em CSV, com retomada automática se for interrompido.
 
@@ -41,6 +45,8 @@ Experimento principal: 18.334 imagens de validação × 10 métodos × k ∈ {20
 Detalhes no artigo do TCC (formato SBC). Ranking completo em `demo/data/ranking_final.csv`
 e resultados por tile das análises complementares em `results/controlled/`.
 
+![Página Achados](docs/achados.png)
+
 ## Rodar a interface no Mac
 
 Requer Python 3.10 ou mais recente (python.org ou `brew install python`).
@@ -65,6 +71,9 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 streamlit run app.py
 ```
+
+A interface segue o tema claro ou escuro do sistema; para trocar, use o menu ⋮ no canto
+superior direito (System, Light ou Dark).
 
 A interface funciona sem o dataset: a opção **Exemplo sintético** gera um tile com
 linhas de plantio, falha de plantio, água e ervas daninhas, com gabarito.
