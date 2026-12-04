@@ -1,0 +1,22 @@
+# Ambiente
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Binários e repositório externo (compilados por setup_benchmark.py)
+extern/
+
+# Resultados do experimento (CSVs grandes, gerados localmente)
+results/*
+!results/controlled/
+logs*.txt
+
+# Dataset (licença própria, não redistribuído)
+datasets/
+Agriculture-Vision-2021/
+
+# Nunca versionar imagens do Agriculture-Vision (termos de uso proíbem redistribuição)
+*.tgz
+av_subamostra*
+superpixels_demo_offline.html
