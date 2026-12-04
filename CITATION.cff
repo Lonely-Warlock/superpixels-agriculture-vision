@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "Se usar este código, cite o trabalho abaixo."
+title: "Avaliação de Métodos de Superpixel para Detecção de Anomalias Agrícolas em Imagens Aéreas RGBN"
+type: software
+authors:
+  - family-names: "Grataroli"
+    given-names: "Victor Monteiro Martinelli"
+    affiliation: "PUC Minas — IMScience"
+  - family-names: "Guimarães"
+    given-names: "Silvio Jamil Ferzoli"
+    affiliation: "PUC Minas — IMScience"
+license: MIT
+repository-code: "https://github.com/Lonely-Warlock/superpixels-agriculture-vision"
+date-released: "2026-12-04"
+keywords: [superpixels, remote sensing, agriculture, Agriculture-Vision]

@@ -1,0 +1,105 @@
+# config.yaml — TCC2 Superpixel Benchmark
+
+# Caminho raiz do Agriculture-Vision 2021
+# macOS:   ~/datasets/Agriculture-Vision-2021
+# Linux:   /data/agriculture-vision/Agriculture-Vision-2021
+dataset_root: "~/datasets/Agriculture-Vision-2021"
+
+# Caminho onde o superpixel-benchmark foi clonado
+benchmark_root: "extern/superpixel-benchmark"
+
+# Número de superpixels a testar (lista)
+n_superpixels: [200, 500, 1000]
+
+# Threshold de cobertura para atribuição multi-label
+coverage_threshold: 0.5
+
+# Métodos a executar (comentar para desativar)
+#
+# ERS, ETPS e GMMSP NÃO estão disponíveis nesta configuração: no
+# superpixel-benchmark eles existem apenas como MATLAB/MEX (.m/.mex),
+# sem binário C++ compilável via make.sh. Ver methods/tier2_binary.py
+# para detalhes e possíveis alternativas (Octave).
+methods:
+  # Tier 1 — skimage, sem compilação
+  - SLIC
+  - SNIC
+  - GRID
+  - Felzenszwalb
+  - Watershed
+  - Quickshift
+
+  # Tier 1.5 — OpenCV contrib
+  - SEEDS
+
+  # Tier 3 — C++ IMScience (requer compilação prévia via setup_benchmark.py)
+  - DISF
+  - ISF
+  - RSS
+
+# Parâmetros por método
+method_params:
+  SLIC:
+    compactness: 10
+    enforce_connectivity: true
+    channel_axis: -1       # usa os 4 canais
+  SNIC:
+    compactness: 10
+    channel_axis: -1
+  GRID:
+    patch_size: null        # null = calculado a partir de n_superpixels
+  Felzenszwalb:
+    scale: 100
+    sigma: 0.5
+    min_size: 50
+    channel_axis: -1
+  Watershed:
+    compactness: 0.001     # 0 = puramente morfológico; >0 = mais regular
+  Quickshift:
+    kernel_size: 5.0
+    sigma: 0.0
+  SEEDS:
+    num_levels: 4
+    prior: 2
+    histogram_bins: 5
+    num_iterations: 4
+  DISF:
+    n_0: 8000
+  ISF:
+    alpha: 0.5
+    sampling: 1
+    cost: 0
+  RSS:
+    function: 0
+    lambda_: 3.0
+    sigma: 1.0
+    perturb_seeds: 0
+    parallel: 0
+
+# Ablação: rodar também com apenas 3 canais (RGB) para comparar com RGBN
+ablation_rgb_only: true
+
+# Canais usados (0=R, 1=G, 2=B, 3=NIR)
+channels_rgbn: [0, 1, 2, 3]
+channels_rgb:  [0, 1, 2]
+
+# Split do dataset a usar
+split: "val"               # val tem ground truth; test não tem
+
+# Número máximo de imagens por split (null = todas)
+max_images: null           # usar null para experimento final; ex: 100 para debug
+
+# Subamostragem para métodos computacionalmente caros.
+# Quickshift custa ~5-15s/imagem em 512×512 — com 18.334 imagens × 3
+# escalas seria inviável (>100h). Usa-se uma subamostra fixa (seed
+# abaixo), mesma entre as 3 escalas, documentada explicitamente no
+# artigo como decisão metodológica. Métodos não listados aqui usam o
+# dataset completo.
+slow_methods_sample_size:
+  Quickshift: 2000          # ~2.7h totais nas 3 escalas, em vez de ~127h
+
+# Onde salvar resultados
+output_dir: "results"
+
+# Semente para reprodutibilidade (também usada na subamostragem acima)
+seed: 42

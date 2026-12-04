@@ -1,0 +1,15 @@
+# Núcleo do experimento
+numpy>=1.24
+scipy>=1.11
+scikit-image>=0.21
+Pillow>=10.0
+pandas>=2.0
+pyyaml>=6.0
+tqdm>=4.66
+opencv-contrib-python-headless>=4.8   # SEEDS (cv2.ximgproc)
+pysnic>=1.0.4                          # SNIC (o scikit-image não tem SNIC)
+
+# Interface de demonstração
+streamlit>=1.50
+plotly>=5.20
+matplotlib>=3.8   # só para experiments/figures.py
