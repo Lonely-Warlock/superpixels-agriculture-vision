@@ -39,31 +39,47 @@ def _relabel(labels: np.ndarray) -> np.ndarray:
 @register
 class SLIC(SuperpixelMethod):
     """
-    Simple Linear Iterative Clustering.
-    Aceita N canais nativamente via channel_axis.
+    Simple Linear Iterative Clustering (Achanta et al., TPAMI 2012).
 
-    Referência: Achanta et al., TPAMI 2012.
-    Baseline obrigatório do protocolo Borlido et al.
+    Entrada: RGB convertido para CIELAB; com 4 canais o NIR entra como 4.ª
+    dimensão reescalado para [0, 100] (mesma faixa de L*), como no SNIC.
+    A compacidade m é a do artigo original, em unidades Lab (padrão m = 10).
+
+    Correção (dez/2026): o scikit-image reescala a entrada inteira para
+    [0, 1] antes do agrupamento e só converte para Lab quando há exatamente
+    3 canais. A versão usada no artigo v4 passava RGBN com m = 10; nessa
+    escala o termo espacial domina e o SLIC vira uma grade regular (484
+    superpixels de mesmo tamanho, praticamente idênticos ao GRID). Aqui o
+    Lab(+NIR) é montado antes e m é dividido pela amplitude dos atributos,
+    o que desfaz a reescala e devolve o SLIC ao regime do artigo original.
+    `legacy=True` reproduz a versão antiga.
     """
 
     name = "SLIC"
 
     def __init__(self, n_superpixels: int, compactness: float = 10.0,
-                 enforce_connectivity: bool = True, **kwargs):
+                 enforce_connectivity: bool = True, legacy: bool = False, **kwargs):
         super().__init__(n_superpixels, **kwargs)
         self.compactness = compactness
         self.enforce_connectivity = enforce_connectivity
+        self.legacy = legacy
 
     def segment(self, image: np.ndarray) -> np.ndarray:
-        img_f = img_as_float(image)
-        labels = slic(
-            img_f,
-            n_segments=self.n_superpixels,
-            compactness=self.compactness,
-            enforce_connectivity=self.enforce_connectivity,
-            channel_axis=-1,
-            start_label=0,
-        )
+        if self.legacy:
+            labels = slic(img_as_float(image), n_segments=self.n_superpixels,
+                          compactness=self.compactness,
+                          enforce_connectivity=self.enforce_connectivity,
+                          channel_axis=-1, start_label=0)
+            return _relabel(labels)
+        from skimage.color import rgb2lab
+        feats = rgb2lab(image[..., :3].astype(np.uint8))
+        if image.ndim == 3 and image.shape[-1] >= 4:
+            feats = np.dstack([feats, image[..., 3].astype(np.float64) / 255.0 * 100.0])
+        span = float(feats.max() - feats.min()) or 1.0
+        labels = slic(feats, n_segments=self.n_superpixels,
+                      compactness=self.compactness / span,
+                      enforce_connectivity=self.enforce_connectivity,
+                      channel_axis=-1, convert2lab=False, start_label=0)
         return _relabel(labels)
 
 
@@ -328,3 +344,14 @@ class Quickshift(SuperpixelMethod):
             max_dist = max(1.0, max_dist * (ratio ** 0.5))
 
         return _relabel(labels)
+
+
+@register
+class SLIC_v4(SLIC):
+    """SLIC como rodou no artigo v4 (RGBN reescalado, m = 10): equivale a uma grade."""
+
+    name = "SLIC_v4"
+
+    def __init__(self, n_superpixels: int, **kwargs):
+        kwargs["legacy"] = True
+        super().__init__(n_superpixels, **kwargs)

@@ -16,12 +16,34 @@ O repositório tem duas partes:
   Também exibe o ranking final e, com os CSVs do experimento, o mIoU por escala e o IoU por classe.
 - **Achados** (página da interface): os seis resultados centrais do TCC, um por aba —
   a grade vence porque o mIoU mede vazamento, o vazamento visto num tile, o efeito da
-  classe, o SLIC que vira grade, o NIR e a inversão com gabarito exato. Funciona sem o
+  classe, o SLIC da v4 que virava grade (e a correção), o NIR e a inversão com gabarito exato. Funciona sem o
   dataset; com ele, a aba de vazamento usa o tile real de *endrow* do artigo.
+- **Classificador** (página da interface): o experimento da versão corrigida — cada
+  superpixel é classificado por um modelo treinado e os métodos são comparados pelo
+  desempenho desse modelo, ao lado do teto (rotulagem pelo gabarito). Com o dataset,
+  classifica ao vivo um tile real com os modelos de `demo/models/`.
 - **Experimento** (`run_experiment.py`): roda os 10 métodos sobre um split inteiro do
   Agriculture-Vision e grava os resultados em CSV, com retomada automática se for interrompido.
 
-## Principais resultados
+## Versão corrigida (dez/2026)
+
+- **SLIC corrigido.** Na versão entregue à banca (v4) o SLIC recebia RGBN com m = 10; como o
+  scikit-image reescala a entrada para [0, 1] e só converte para Lab com 3 canais, ele
+  devolvia a grade de inicialização. Agora o Lab(+NIR) é montado antes e m vale em unidades
+  Lab (`methods/tier1_skimage.py`; `SLIC_v4` reproduz a versão antiga). O SNIC usa `pysnic`.
+- **Reavaliação** dos 10 métodos com as correções em 500 tiles do val, k = 500
+  (`experiments/reeval.py`; `demo/data/ranking_corrigido_500.csv`): SNIC 1.º, GRID 2.º.
+- **Classificação de superpixels** (`experiments/clf_features.py`, `clf_full.py`,
+  `clf_export.py`): 5.000 tiles de treino e as 18.334 imagens do val, talhões distintos, um
+  HistGradientBoosting por anomalia sobre 40 atributos. O classificador retém só 21–24% do
+  teto (mIoU-a 0,181–0,193). A ordem do teto não se mantém (Spearman 0,18): o GRID fica em
+  último e o SEEDS lidera, com seis métodos empatados (`demo/data/classificador/`).
+
+![Página Classificador](docs/classificador.png)
+
+![Classificador: mIoU das anomalias e posição no teto × classificador](docs/figuras/classificador_ranking.png)
+
+## Principais resultados (versão v4)
 
 Experimento principal: 18.334 imagens de validação × 10 métodos × k ∈ {200, 500, 1000}
 (490.545 segmentações), protocolo de Borlido et al. (2024) adaptado ao caso multirrótulo.
@@ -202,18 +224,16 @@ posição no mIoU (Score final).
 
 ## Limitações conhecidas
 
-- **SNIC no experimento publicado**: a primeira versão do wrapper caía no SLIC (o
-  scikit-image não tem SNIC), por isso SLIC e SNIC têm números idênticos em
-  `demo/data/ranking_final.csv`. O código atual usa o SNIC real via `pysnic`;
-  o experimento precisa ser refeito para esse método.
-- **O mIoU é um teto**: os superpixels recebem rótulos do próprio gabarito. Mede o quanto
-  a segmentação consegue representar as anomalias, não o desempenho de um classificador.
+- **SLIC e SNIC no experimento de 18.334 imagens**: na v4 o SLIC equivalia a uma grade e o
+  SNIC caía no SLIC, por isso têm números idênticos em `demo/data/ranking_final.csv`. Os
+  valores corrigidos estão em `demo/data/ranking_corrigido_500.csv` (500 tiles, k = 500).
+- **O mIoU do ranking é um teto**: os superpixels recebem rótulos do próprio gabarito. O
+  desempenho de um classificador treinado está em `demo/data/classificador/`.
 - **Watershed com CO > 1** indica artefato na estimativa de perímetro de regiões pequenas
   (média não ponderada do `regionprops`). `evaluation.metrics.compactness_schick` calcula a
   compacidade ponderada por área, que fica em [0, 1].
-- **SLIC com 4 canais ≈ grade**: o scikit-image reescala a imagem para [0, 1] e só converte
-  para Lab com 3 canais; com RGBN e compacidade 10, o termo espacial domina. Veja
-  `experiments/slic_study.py`.
+- **SLIC corrigido gera menos superpixels que o pedido** (cerca de 300 para k = 500): na
+  textura periódica das lavouras, a etapa de conectividade do scikit-image funde fragmentos.
 - **mIoU com fundo constante**: o canal de fundo vale sempre 1 e infla o mIoU; as análises
   novas reportam também o mIoU só das anomalias (`mIoUa_*`).
 - **Felzenszwalb, k = 200**: cerca de 36% das imagens rodaram com 10 tentativas de

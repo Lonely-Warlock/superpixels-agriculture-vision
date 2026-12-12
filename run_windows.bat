@@ -29,12 +29,12 @@ if not exist .venv (
   echo Criando ambiente virtual em .venv ...
   %PY% -m venv .venv
 )
-call .venv\Scripts\activate.bat
+set "VPY=.venv\Scripts\python.exe"
 
 if not exist .venv\.deps_ok (
   echo Instalando dependencias, so na primeira vez. Pode levar alguns minutos ...
-  python -m pip install --upgrade pip
-  python -m pip install -r requirements.txt
+  "%VPY%" -m pip install --upgrade pip
+  "%VPY%" -m pip install -r requirements.txt
   if errorlevel 1 (
     echo Falha ao instalar as dependencias. Verifique a conexao com a internet.
     pause
@@ -43,5 +43,6 @@ if not exist .venv\.deps_ok (
   echo ok> .venv\.deps_ok
 )
 
-streamlit run app.py %*
+REM chama o Python do .venv direto: continua funcionando se a pasta for movida
+"%VPY%" -m streamlit run app.py %*
 pause

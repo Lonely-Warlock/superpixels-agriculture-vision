@@ -379,12 +379,24 @@ def page_results():
                  "run_experiment.py. Sem ela, a página mostra o ranking publicado.")
     results_dir = core.find_results_dir([res_path])
 
+    corrected = False
     if results_dir is None:
-        st.info("Mostrando o ranking final publicado: 10 métodos, 18.334 imagens do "
-                "split de validação, média de k = 200, 500 e 1000. Aponte a barra "
-                "lateral para a pasta `results/rgbn` para ver também as tabelas por "
-                "escala e por classe.")
-        rank = core.load_bundled_ranking()
+        version = st.segmented_control(
+            "Versão", ["Corrigida (500 tiles)", "Artigo v4 (18.334 imagens)"],
+            default="Corrigida (500 tiles)", key="res_version")
+        corrected = version != "Artigo v4 (18.334 imagens)"
+        if corrected:
+            st.info("Métricas de superpixel com SLIC e SNIC corrigidos: os 10 métodos em "
+                    "500 tiles sorteados do val (245 talhões), k = 500, mesmo protocolo da "
+                    "v4. Para os 8 métodos não afetados, a ordem coincide com a das 18.334 "
+                    "imagens (Spearman 0,93–0,98). O experimento com classificador (página "
+                    "Classificador) usa as 18.334 imagens do val.")
+            rank = pd.read_csv(core.DEMO_DATA / "ranking_corrigido_500.csv")
+        else:
+            st.warning("Ranking da versão entregue à banca: 18.334 imagens, média de "
+                       "k = 200, 500 e 1000. As linhas de SLIC e SNIC não representam os "
+                       "métodos — o SLIC equivalia a uma grade e o SNIC recorria ao SLIC.")
+            rank = core.load_bundled_ranking()
         sp = mi = None
     else:
         sp, mi = cached_results(str(results_dir))
@@ -402,15 +414,15 @@ def page_results():
     # ── Ranking ─────────────────────────────────────────────────
     st.subheader("Ranking")
     show = ["Posição", "Método", "BR", "UE", "SIRS", "CO", "Reg", "Score SP",
-            "mIoU", "Score final", "tempo_s", "imagens", "nota"]
+            "mIoU", "mIoU-a", "Score final", "tempo_s", "superpixels", "imagens", "nota"]
     show = [c for c in show if c in rank.columns]
-    dirs = dict(core.METRIC_DIRECTION) | {"Score SP": False, "Score final": False,
+    dirs = dict(core.METRIC_DIRECTION) | {"Score SP": False, "Score final": False, "mIoU-a": True,
                                           "tempo_s": False}
     st.dataframe(
         highlight_best(rank[show], dirs).format(
             {"BR": "{:.3f}", "UE": "{:.3f}", "SIRS": "{:.3f}", "CO": "{:.3f}",
-             "mIoU": "{:.3f}", "Reg": "{:.1f}", "Score SP": "{:.1f}",
-             "Score final": "{:.1f}", "tempo_s": "{:.3f}",
+             "mIoU": "{:.3f}", "mIoU-a": "{:.3f}", "Reg": "{:.1f}", "Score SP": "{:.1f}",
+             "Score final": "{:.1f}", "tempo_s": "{:.3f}", "superpixels": "{:.0f}",
              "imagens": lambda v: f"{int(v):,}".replace(",", ".")},
             na_rep=""),
         hide_index=True, width="stretch",
@@ -436,10 +448,10 @@ def page_results():
     fig.update_yaxes(range=[pts["BR"].min() - ypad, pts["BR"].max() + ypad])
     fig.update_layout(height=430, margin=dict(l=10, r=10, t=10, b=10))
     st.plotly_chart(fig, theme="streamlit", config={"displayModeBar": False})
-    st.caption("No experimento completo, os métodos path-based (DISF, RSS, ISF) "
-               "seguiram melhor as bordas, mas geraram regiões irregulares; GRID e SLIC, "
-               "compactos, tiveram o maior mIoU. Pontos sobrepostos são agrupados num "
-               "único rótulo.")
+    st.caption("Os métodos path-based (DISF, RSS, ISF) seguem melhor as bordas, mas "
+               "geram regiões irregulares; os compactos (GRID, SNIC) têm o maior mIoU do "
+               "teto. Com classificador, essa ordem não se mantém e o GRID fica em último (página "
+               "Classificador). Pontos sobrepostos são agrupados num único rótulo.")
 
     # ── Por escala e por classe (só com os CSVs completos) ──────
     if mi is not None:
@@ -482,6 +494,7 @@ def page_results():
 
 PLOT_CFG = {"displayModeBar": False}
 SLIC_M = [0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 10.0]
+SLIC_M_LAB = [1.0, 3.0, 10.0, 30.0, 100.0]
 
 
 @st.cache_data(show_spinner=False)
@@ -492,11 +505,14 @@ def cached_findings_synth() -> core.Sample:
 
 @st.cache_data(show_spinner=False, max_entries=16)
 def slic_at_m(sample_key: str, m: float, _sample: core.Sample):
-    """SLIC como no experimento principal (RGBN, sem Lab), variando só m."""
-    from skimage.segmentation import slic
-    img = _sample.image(True).astype(float) / 255.0
-    return slic(img, n_segments=500, compactness=m, channel_axis=-1,
-                convert2lab=False, start_label=0)
+    """SLIC corrigido (Lab + NIR, m em unidades Lab), variando só m."""
+    from methods import get_method
+    return get_method("SLIC", 500, {"compactness": m}).segment(_sample.image(True))
+
+
+@st.cache_data(show_spinner=False, max_entries=32)
+def cached_segment(sample_key: str, method: str, k: int = 500, _sample: core.Sample = None):
+    return core.segment(method, _sample.image(True), k)[0]
 
 
 def findings_sample():
@@ -531,7 +547,7 @@ def page_findings():
     sample, skey, fcls, is_real = findings_sample()
 
     tabs = st.tabs(["1 · A grade vence", "2 · Vazamento", "3 · Depende da classe",
-                    "4 · SLIC virou grade", "5 · NIR", "6 · Gabarito exato"])
+                    "4 · SLIC corrigido", "5 · NIR", "6 · Gabarito exato"])
 
     # ── 1. A grade vence porque o mIoU mede vazamento ──────────
     with tabs[0]:
@@ -658,39 +674,45 @@ def page_findings():
                  "na imagem o quadro se inverte: em planter skip o DISF chega a 0,75 e a "
                  "grade fica em 0,49; em waterway o DISF também lidera.")
 
-    # ── 4. O SLIC virou uma grade ───────────────────────────────
+    # ── 4. SLIC: versão do artigo v4 × corrigida ────────────────
     with tabs[3]:
-        st.subheader("Com 4 canais, o SLIC do scikit-image vira uma grade")
-        c1, c2 = st.columns([3, 2], gap="large")
-        with c1:
-            if have["slic"]:
+        st.subheader("O SLIC do artigo v4 era uma grade — e foi corrigido")
+        st.caption("Na versão enviada à banca, o SLIC recebia RGBN com m = 10. O scikit-image "
+                   "reescala a entrada para [0, 1] e só converte para Lab com 3 canais; nessa "
+                   "escala o termo espacial domina e o SLIC devolve a própria grade de "
+                   "inicialização. Na correção, o Lab(+NIR) é montado antes e m volta a "
+                   "valer em unidades Lab, como no artigo original do SLIC.")
+        m = st.select_slider("Compacidade m do SLIC corrigido (unidades Lab; padrão 10)",
+                             SLIC_M_LAB, value=10.0, key="ach_m_lab",
+                             format_func=lambda v: f"{v:g}".replace(".", ","))
+        cols = st.columns(3, gap="medium")
+        for col, (name, seg) in zip(cols, (
+                ("GRID", cached_segment(skey, "GRID", _sample=sample)),
+                ("SLIC do artigo v4 (RGBN, m = 10)", cached_segment(skey, "SLIC_v4", _sample=sample)),
+                (f"SLIC corrigido (Lab+NIR, m = {f'{m:g}'.replace('.', ',')})",
+                 slic_at_m(skey, m, _sample=sample)))):
+            with col:
+                st.image(viz.boundaries(sample.rgb, seg), width="stretch")
+                st.markdown(f"**{name}**  \n{int(seg.max()) + 1} superpixels · "
+                            f"CO {core.compactness(seg):.2f}".replace(".", ","))
+        if have["slic"]:
+            with st.expander("Sensibilidade a m (estudo complementar)"):
                 cv = F.slic_curves("real")
-                for ycol, ylab, h in (("mIoUa_t5", "mIoU das anomalias", 260),
-                                      ("n_sp", "superpixels obtidos (alvo 500)", 230)):
-                    fig = px.line(cv, x="m", y=ycol, color="input", markers=True,
-                                  log_x=True, color_discrete_map=INPUT_COLORS,
-                                  labels={"m": "compacidade m", ycol: ylab,
-                                          "input": "Entrada"})
-                    fig.add_vline(x=1, line_dash="dot", line_color=P["ref"])
-                    fig.update_layout(height=h, margin=dict(l=10, r=10, t=40, b=10),
-                                      legend=dict(orientation="h", y=1.18, x=0,
-                                                  title_text=""))
-                    st.plotly_chart(fig, theme="streamlit", config=PLOT_CFG)
-                st.caption("Subamostra real (190 tiles, k = 500). Linha pontilhada: m = 10, "
-                           "o valor usado no experimento principal.")
-        with c2:
-            m = st.select_slider("Compacidade m (entrada RGBN, como no experimento)",
-                                 SLIC_M, value=10.0, key="ach_m",
-                                 format_func=lambda v: f"{v:g}".replace(".", ","))
-            seg = slic_at_m(skey, m, _sample=sample)
-            st.image(viz.boundaries(sample.rgb, seg), width="stretch")
-            st.markdown(f"**{int(seg.max()) + 1}** superpixels com m = "
-                        f"{f'{m:g}'.replace('.', ',')}")
-        takeaway("O scikit-image reescala a imagem para [0, 1] e só converte para Lab com "
-                 "3 canais. Com RGBN e m = 10, o termo de cor fica desprezível e o SLIC "
-                 "devolve a grade de inicialização — por isso SLIC e GRID andam juntos em "
-                 "todas as tabelas. Com m ≈ 0,3 ele segue a cor e empata com a grade; "
-                 "abaixo de 0,03, colapsa na textura periódica do plantio.")
+                fig = px.line(cv, x="m", y="mIoUa_t5", color="input", markers=True,
+                              log_x=True, color_discrete_map=INPUT_COLORS,
+                              labels={"m": "compacidade m (entrada reescalada para [0, 1])",
+                                      "mIoUa_t5": "mIoU das anomalias", "input": "Entrada"})
+                fig.update_layout(height=280, margin=dict(l=10, r=10, t=40, b=10),
+                                  legend=dict(orientation="h", y=1.18, x=0, title_text=""))
+                st.plotly_chart(fig, theme="streamlit", config=PLOT_CFG)
+                st.caption("190 tiles reais, k = 500. Nesta escala, m = 0,1 equivale ao "
+                           "m = 10 em unidades Lab do SLIC corrigido; m = 10 é o valor que "
+                           "virava grade.")
+        takeaway("A semelhança com o GRID não era uma propriedade do SLIC, e sim da "
+                 "configuração: 484 superpixels quadrados, compacidade 0,86. Corrigido, o "
+                 "SLIC segue a imagem (compacidade em torno de 0,45) e passa a se comportar "
+                 "como os métodos aderentes a bordas: no teto fica em 9.º, mas com "
+                 "classificador sobe para o 4.º lugar.")
 
     # ── 5. NIR ──────────────────────────────────────────────────
     with tabs[4]:
@@ -739,6 +761,244 @@ def page_findings():
                  "ainda vencem; com k = 1000, SNIC, Felzenszwalb, SEEDS e RSS passam à "
                  "frente e a grade cai para as últimas posições. O melhor método depende "
                  "de como o gabarito foi desenhado.")
+
+
+# ─────────────────────────────────────────────────────────────────
+# Página — Classificador
+# ─────────────────────────────────────────────────────────────────
+CLF_DIR = core.DEMO_DATA / "classificador"
+
+
+@st.cache_data(show_spinner=False)
+def clf_tables():
+    r = pd.read_csv(CLF_DIR / "resultados_classificador.csv")
+    b = pd.read_csv(CLF_DIR / "bootstrap_talhoes.csv")
+    c = pd.read_csv(CLF_DIR / "iou_por_classe.csv")
+    v4 = pd.read_csv(CLF_DIR / "resultados_com_slic_v4.csv").set_index("method")
+    return r, b, c, v4
+
+
+def field_valid(root: str, img_id: str, valid: np.ndarray) -> np.ndarray:
+    """Máscara de válidos do classificador: máscara ∧ contorno do talhão."""
+    from PIL import Image
+    p = Path(root).expanduser() / "val" / "boundaries" / f"{img_id}.png"
+    if p.exists():
+        return valid & (np.array(Image.open(p).convert("L")) > 0)
+    return valid
+
+
+@st.cache_data(show_spinner=False, max_entries=24)
+def cached_classify(sample_key: str, method: str, _sample: core.Sample, _valid: np.ndarray):
+    from demo import clf_model
+    img = _sample.image(True)
+    seg = core.segment(method, img, 500)[0]
+    labels = np.stack([_sample.labels[c] & _valid for c in CLASSES])
+    pred, prob, kept, vc, gtc = clf_model.classify(method, img, seg, _valid, labels)
+    return seg, pred, prob, kept, vc, gtc
+
+
+def _to_mask(seg, kept, values, valid, fill=False):
+    lut = np.full(int(seg.max()) + 1, fill, dtype=np.asarray(values).dtype)
+    lut[kept] = values
+    out = lut[seg]
+    return out & valid if out.dtype == bool else np.where(valid, out, 0)
+
+
+def page_classifier():
+    from demo import clf_model
+    P = pal()
+    st.title("Classificador de superpixels")
+    st.caption("Experimento da correção: cada superpixel é classificado por um modelo "
+               "treinado, e os métodos de superpixel são comparados pelo desempenho desse "
+               "modelo. O rótulo pelo gabarito (cobertura ≥ τ), usado no artigo v4, vira o "
+               "teto de cada método (oráculo).")
+    c1, c2, c3 = st.columns(3)
+    c1.markdown("**1 · Segmentar**  \nk = 500 superpixels por tile, entrada RGBN.")
+    c2.markdown("**2 · Classificar**  \n40 atributos por superpixel → um modelo por "
+                "anomalia (gradient boosting), igual para todos os métodos.")
+    c3.markdown("**3 · Comparar**  \nIoU em pixels contra o gabarito, ao lado do oráculo "
+                "nos mesmos tiles.")
+    r, b, c, v4 = clf_tables()
+    tabs = st.tabs(["Resultados", "Ao vivo", "Por classe", "Protocolo"])
+
+    # ── Resultados ─────────────────────────────────────────────
+    with tabs[0]:
+        best = r.iloc[0]
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("1.º com classificador", best["method"],
+                  help=f"mIoU-a {best['mIoU_a_clf']:.3f}".replace(".", ","))
+        m2.metric("mIoU-a com classificador",
+                  f"{r['mIoU_a_clf'].min():.3f} – {r['mIoU_a_clf'].max():.3f}".replace(".", ","))
+        m3.metric("mIoU-a do oráculo",
+                  f"{r['mIoU_a_oracle'].min():.2f} – {r['mIoU_a_oracle'].max():.2f}".replace(".", ","))
+        m4.metric("Fração do teto retida",
+                  f"{r['retencao'].min()*100:.0f} – {r['retencao'].max()*100:.0f}%")
+        cl, cr = st.columns([3, 2], gap="large")
+        with cl:
+            d = b.sort_values("mIoU_a")
+            d["grupo"] = np.where(d["dif_IC95_sup"] < 0, "pior que o 1.º (95%)",
+                                  "empatado com o 1.º")
+            fig = px.scatter(d, x="mIoU_a", y="method", color="grupo",
+                             error_x=d["IC95_sup"] - d["mIoU_a"],
+                             error_x_minus=d["mIoU_a"] - d["IC95_inf"],
+                             color_discrete_map={"empatado com o 1.º": P["series1"],
+                                                 "pior que o 1.º (95%)": P["methods"]["SNIC"]},
+                             labels={"mIoU_a": "mIoU das anomalias com classificador",
+                                     "method": "", "grupo": ""})
+            fig.update_traces(marker=dict(size=11, line=dict(width=2, color=P["ring"])),
+                              error_x=dict(color=P["muted"], thickness=2, width=0))
+            fig.update_yaxes(categoryorder="array", categoryarray=d["method"].tolist())
+            fig.update_layout(height=380, margin=dict(l=10, r=10, t=30, b=10),
+                              legend=dict(orientation="h", y=1.1, x=0))
+            st.plotly_chart(fig, theme="streamlit", config=PLOT_CFG)
+            st.caption("IC de 95% por bootstrap de talhões (1.000 réplicas), 18.334 imagens "
+                       "do val, 656 talhões sem sobreposição com o treino.")
+        with cr:
+            fig = px.line()
+            order = r.sort_values("pos_clf")
+            for _, x in order.iterrows():
+                col = (P["series1"] if x["pos_clf"] < x["pos_oracle"] else
+                       P["methods"]["SNIC"] if x["pos_clf"] > x["pos_oracle"] else P["muted"])
+                fig.add_scatter(x=["oráculo", "classificador"],
+                                y=[x["pos_oracle"], x["pos_clf"]], mode="lines+markers+text",
+                                line=dict(color=col, width=2.5), marker=dict(size=8),
+                                text=[x["method"], x["method"]],
+                                textposition=["middle left", "middle right"],
+                                showlegend=False, hovertemplate=x["method"] + "<extra></extra>")
+            fig.update_yaxes(autorange="reversed", title="posição", dtick=1)
+            fig.update_xaxes(title="", range=[-0.9, 1.9])
+            fig.update_layout(height=410, margin=dict(l=10, r=10, t=30, b=10))
+            st.plotly_chart(fig, theme="streamlit", config=PLOT_CFG)
+        show = r[["pos_clf", "method", "mIoU_a_clf", "mIoU_a_oracle", "retencao",
+                  "pos_oracle", "sp_por_tile"]].rename(columns={
+            "pos_clf": "Posição", "method": "Método", "mIoU_a_clf": "mIoU-a classificador",
+            "mIoU_a_oracle": "mIoU-a oráculo", "retencao": "Retém do teto",
+            "pos_oracle": "Posição no oráculo", "sp_por_tile": "Superpixels/tile"})
+        st.dataframe(show.style.format({"mIoU-a classificador": "{:.3f}",
+                                        "mIoU-a oráculo": "{:.3f}", "Retém do teto": "{:.0%}",
+                                        "Superpixels/tile": "{:.0f}"}, decimal=","),
+                     hide_index=True, width="stretch")
+        takeaway("O classificador é o gargalo: cada método retém só 21–24% do próprio teto. "
+                 "A ordem do teto não se mantém (Spearman 0,18): a grade, 3.ª no teto, fica em "
+                 "último, pior que o 1.º com 95% de confiança, junto de Felzenszwalb, Watershed "
+                 "e SLIC. SEEDS, Quickshift, DISF, ISF, RSS e SNIC estão empatados.")
+
+    # ── Ao vivo ────────────────────────────────────────────────
+    with tabs[1]:
+        models = clf_model.available_methods()
+        avail = [m for m in core.available_methods() if m in models]
+        root = st.session_state.get("root") or default_dataset_root()
+        if not (root and core.is_dataset_root(root, "val")):
+            st.info("A classificação ao vivo precisa de tiles reais: os modelos foram "
+                    "treinados no Agriculture-Vision e não se aplicam ao exemplo sintético. "
+                    "Aponte a pasta do dataset na página **Demonstração** (barra lateral).",
+                    icon=":material/folder_open:")
+        elif not avail:
+            st.warning("Nenhum modelo encontrado em `demo/models/`. Gere com "
+                       "`python -m experiments.clf_export`.")
+        else:
+            a, bb, cc = st.columns([2, 2, 1])
+            with a:
+                cls_pick = st.selectbox("Sortear um tile com a classe", CLASSES,
+                                        index=CLASSES.index("water"),
+                                        format_func=core.CLASS_LABELS.get, key="clf_cls")
+            with bb:
+                method = st.selectbox("Método", avail,
+                                      index=avail.index("SLIC") if "SLIC" in avail else 0,
+                                      key="clf_method")
+            with cc:
+                st.write("")
+                if st.button("Sortear tile", width="stretch"):
+                    rng = np.random.default_rng()
+                    found = core.find_tile_with_class(root, "val", cls_pick, rng)
+                    if found:
+                        st.session_state["clf_tile"] = found
+            tid = st.session_state.get("clf_tile") or st.session_state.get("tile_id")
+            if not tid:
+                st.caption("Escolha uma classe e clique em **Sortear tile**.")
+            else:
+                sample = cached_tile(root, "val", tid)
+                valid = field_valid(root, tid, sample.valid)
+                with st.spinner(f"Segmentando e classificando com {method}…"):
+                    seg, pred, prob, kept, vc, gtc = cached_classify(
+                        f"{root}|{tid}|{method}", method, _sample=sample, _valid=valid)
+                present = [x for x in CLASSES if sample.labels[x][valid].any()] or [cls_pick]
+                focus = st.radio("Classe exibida", present, horizontal=True,
+                                 index=present.index(cls_pick) if cls_pick in present else 0,
+                                 format_func=core.CLASS_LABELS.get, key="clf_focus")
+                ci = CLASSES.index(focus)
+                gt = sample.labels[focus] & valid
+                orc = _to_mask(seg, kept, gtc[:, ci] / np.maximum(vc, 1) >= 0.5, valid)
+                clf = _to_mask(seg, kept, pred[focus], valid)
+                pmap = _to_mask(seg, kept, prob[focus].astype(np.float32), valid, 0.0)
+
+                def iou(a_, b_):
+                    u = (a_ | b_).sum()
+                    return (a_ & b_).sum() / u if u else float("nan")
+                cols = st.columns(4, gap="small")
+                rgb = viz.invalid_overlay(sample.rgb, valid)
+                cols[0].image(viz.gt_overlay(rgb, gt), width="stretch",
+                              caption=f"Gabarito · {core.CLASS_LABELS[focus]}")
+                cols[1].image(viz.class_overlay(viz.boundaries(rgb, seg), gt, orc),
+                              width="stretch",
+                              caption=f"Oráculo (cobertura ≥ 0,5) · IoU {iou(orc, gt):.2f}"
+                              .replace(".", ","))
+                cols[2].image(viz.class_overlay(rgb, gt, clf), width="stretch",
+                              caption=f"Classificador · IoU {iou(clf, gt):.2f}".replace(".", ","))
+                heat = (np.array(px.colors.sample_colorscale(
+                    P["blues"], np.linspace(0, 1, 256), colortype="tuple")) * 255)
+                hm = heat[(np.clip(pmap, 0, 1) * 255).astype(int)].astype(np.uint8)
+                hm[~valid] = (hm[~valid] * 0.35).astype(np.uint8)
+                cols[3].image(hm, width="stretch",
+                              caption="Probabilidade do classificador (claro → escuro)")
+                st.caption(f"Tile `{tid}` · {method}: {len(kept)} superpixels com pixels "
+                           f"válidos · limiar de decisão "
+                           f"{float(clf_model.load(method)[focus]['threshold'][0]):.2f}"
+                           .replace(".", ",") + " · azul = predição, contorno laranja = "
+                           "gabarito.")
+                rows = []
+                for x in present:
+                    j = CLASSES.index(x)
+                    g = sample.labels[x] & valid
+                    rows.append({"Classe": core.CLASS_LABELS[x],
+                                 "IoU oráculo": iou(_to_mask(seg, kept, gtc[:, j] / np.maximum(vc, 1) >= 0.5, valid), g),
+                                 "IoU classificador": iou(_to_mask(seg, kept, pred[x], valid), g)})
+                st.dataframe(pd.DataFrame(rows).style.format(
+                    {"IoU oráculo": "{:.2f}", "IoU classificador": "{:.2f}"}, decimal=","),
+                    hide_index=True)
+
+    # ── Por classe ─────────────────────────────────────────────
+    with tabs[2]:
+        piv = c.pivot(index="method", columns="classe", values="IoU_clf").loc[r["method"]]
+        piv = piv[piv.mean().sort_values(ascending=False).index]
+        fig = px.imshow(piv.rename(columns=core.CLASS_LABELS), text_auto=".2f",
+                        aspect="auto", color_continuous_scale=P["blues"], zmin=0, zmax=0.45,
+                        labels=dict(x="", y="", color="IoU"))
+        fig.update_layout(height=430, margin=dict(l=10, r=10, t=10, b=10))
+        st.plotly_chart(fig, theme="streamlit", config=PLOT_CFG)
+        st.caption("IoU com classificador por classe; métodos na ordem do classificador.")
+        takeaway("Water e drydown são as classes mais fáceis (IoU 0,45–0,52). Planter skip "
+                 "é a que mais separa os métodos (SEEDS 0,19 e Quickshift 0,17, contra 0,13 "
+                 "da grade). Storm damage, rara, não foi acertada por nenhum.")
+
+    # ── Protocolo ──────────────────────────────────────────────
+    with tabs[3]:
+        st.markdown(
+            "- **Dados:** 5.000 tiles do *train* (1.208 talhões, semente 42) e as 18.334 "
+            "imagens do *val* (656 talhões); nenhum talhão em comum. 20% dos talhões do "
+            "treino (979 tiles) ajustam o limiar.\n"
+            "- **Rótulo de treino:** classes com cobertura ≥ 0,5 no superpixel (multirrótulo).\n"
+            "- **Atributos:** média e desvio de R, G, B, NIR, NDVI e gradiente; diferença para "
+            "o tile; média dos vizinhos e diferença para ela; contexto do tile; área, fração "
+            "válida, compacidade e número de vizinhos (40 no total).\n"
+            "- **Modelo:** HistGradientBoosting por anomalia, mesmos hiperparâmetros para "
+            "todos os métodos, peso por pixels com rebalanceamento por classe; limiar que "
+            "maximiza o IoU no conjunto de ajuste.\n"
+            "- **Métrica:** IoU em pixels por classe somando interseção e união nas 18.334 imagens "
+            "(padrão do Agriculture-Vision); mIoU-a = média das 9 anomalias.\n"
+            "- **Código:** `experiments/clf_features.py`, `clf_train.py`, `clf_analysis.py`, "
+            "`clf_full.py`, `clf_export.py`. Os modelos da aba *Ao vivo* (`demo/models/`) "
+            "são os mesmos do experimento: 4.021 tiles de treino e limiar ajustado em 979.")
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -801,6 +1061,8 @@ nav = st.navigation([
             url_path="resultados"),
     st.Page(page_findings, title="Achados", icon=":material/lightbulb:",
             url_path="achados"),
+    st.Page(page_classifier, title="Classificador", icon=":material/model_training:",
+            url_path="classificador"),
     st.Page(page_about, title="Sobre", icon=":material/info:", url_path="sobre"),
 ])
 nav.run()

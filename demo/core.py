@@ -372,3 +372,9 @@ def iou_by_class(mi: pd.DataFrame) -> pd.DataFrame:
     t = mi.groupby("method")[cols].mean()
     t.columns = [CLASS_LABELS[c.removeprefix("iou_")] for c in cols]
     return t
+
+
+def compactness(segments: np.ndarray) -> float:
+    """Compacidade média (4πA/P²) — mesma métrica do experimento."""
+    from evaluation.metrics import compactness as _co
+    return float(_co(segments))
