@@ -228,7 +228,7 @@ def page_demo():
             methods = st.multiselect("Métodos", avail, default=default)
             k = st.select_slider("Número de superpixels (k)", K_OPTIONS, value=500)
             use_nir = st.toggle("Usar o canal NIR", value=True,
-                                help="Só SLIC, SNIC e Watershed usam o 4º canal; "
+                                help="Só SNIC e Watershed usam o 4º canal; "
                                      "os demais recebem apenas RGB.")
             tau = st.slider("Limiar de cobertura τ", 0.1, 0.9, 0.5, 0.05,
                             help="Um superpixel recebe a classe se pelo menos τ dos "
@@ -485,7 +485,7 @@ def page_results():
             "- **mIoU é um teto**: os superpixels recebem rótulos do próprio gabarito.\n"
             "- **Quickshift** foi avaliado em uma subamostra fixa de 2.000 imagens.\n"
             "- **Watershed com CO > 1** indica artefato na estimativa de perímetro.\n"
-            "- Só SLIC, SNIC e Watershed usam o canal NIR.")
+            "- Só SNIC e Watershed usam o canal NIR; o SLIC (SLICO) usa o Lab.")
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -494,20 +494,12 @@ def page_results():
 
 PLOT_CFG = {"displayModeBar": False}
 SLIC_M = [0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 10.0]
-SLIC_M_LAB = [1.0, 3.0, 10.0, 30.0, 100.0]
 
 
 @st.cache_data(show_spinner=False)
 def cached_findings_synth() -> core.Sample:
     from experiments.synthetic import make_tile
     return make_tile(6)
-
-
-@st.cache_data(show_spinner=False, max_entries=16)
-def slic_at_m(sample_key: str, m: float, _sample: core.Sample):
-    """SLIC corrigido (Lab + NIR, m em unidades Lab), variando só m."""
-    from methods import get_method
-    return get_method("SLIC", 500, {"compactness": m}).segment(_sample.image(True))
 
 
 @st.cache_data(show_spinner=False, max_entries=32)
@@ -676,21 +668,20 @@ def page_findings():
 
     # ── 4. SLIC: versão do artigo v4 × corrigida ────────────────
     with tabs[3]:
-        st.subheader("O SLIC do artigo v4 era uma grade — e foi corrigido")
+        st.subheader("O SLIC do artigo v4 era uma grade; com m fixo, colapsava; o SLICO resolve")
         st.caption("Na versão enviada à banca, o SLIC recebia RGBN com m = 10. O scikit-image "
                    "reescala a entrada para [0, 1] e só converte para Lab com 3 canais; nessa "
                    "escala o termo espacial domina e o SLIC devolve a própria grade de "
-                   "inicialização. Na correção, o Lab(+NIR) é montado antes e m volta a "
-                   "valer em unidades Lab, como no artigo original do SLIC.")
-        m = st.select_slider("Compacidade m do SLIC corrigido (unidades Lab; padrão 10)",
-                             SLIC_M_LAB, value=10.0, key="ach_m_lab",
-                             format_func=lambda v: f"{v:g}".replace(".", ","))
-        cols = st.columns(3, gap="medium")
+                   "inicialização. A v5 montava o Lab+NIR antes e usava m = 10 em unidades Lab, "
+                   "mas com m fixo o SLIC colapsa onde as linhas de plantio se repetem a poucos "
+                   "pixels (31% dos tiles da subamostra com menos de 250 superpixels). A versão "
+                   "final usa o SLICO, a variante sem parâmetro de Achanta et al., sobre o Lab.")
+        cols = st.columns(4, gap="small")
         for col, (name, seg) in zip(cols, (
                 ("GRID", cached_segment(skey, "GRID", _sample=sample)),
-                ("SLIC do artigo v4 (RGBN, m = 10)", cached_segment(skey, "SLIC_v4", _sample=sample)),
-                (f"SLIC corrigido (Lab+NIR, m = {f'{m:g}'.replace('.', ',')})",
-                 slic_at_m(skey, m, _sample=sample)))):
+                ("SLIC v4 (RGBN, m = 10)", cached_segment(skey, "SLIC_v4", _sample=sample)),
+                ("SLIC v5 (Lab+NIR, m = 10)", cached_segment(skey, "SLIC_v5", _sample=sample)),
+                ("SLIC final (SLICO, Lab)", cached_segment(skey, "SLIC", _sample=sample)))):
             with col:
                 st.image(viz.boundaries(sample.rgb, seg), width="stretch")
                 st.markdown(f"**{name}**  \n{int(seg.max()) + 1} superpixels · "
@@ -705,14 +696,14 @@ def page_findings():
                 fig.update_layout(height=280, margin=dict(l=10, r=10, t=40, b=10),
                                   legend=dict(orientation="h", y=1.18, x=0, title_text=""))
                 st.plotly_chart(fig, theme="streamlit", config=PLOT_CFG)
-                st.caption("190 tiles reais, k = 500. Nesta escala, m = 0,1 equivale ao "
-                           "m = 10 em unidades Lab do SLIC corrigido; m = 10 é o valor que "
-                           "virava grade.")
+                st.caption("190 tiles reais, k = 500, m fixo. Nesta escala, m = 0,1 equivale "
+                           "ao m = 10 em unidades Lab (a v5); m = 10 é o valor que virava grade. "
+                           "O SLICO dispensa a escolha de m e chega a 0,784.")
         takeaway("A semelhança com o GRID não era uma propriedade do SLIC, e sim da "
-                 "configuração: 484 superpixels quadrados, compacidade 0,86. Corrigido, o "
-                 "SLIC segue a imagem (compacidade em torno de 0,45) e passa a se comportar "
-                 "como os métodos aderentes a bordas: no teto fica em 9.º, mas com "
-                 "classificador sobe para o 4.º lugar.")
+                 "configuração: 484 superpixels quadrados, compacidade 0,86. Com m fixo, o SLIC "
+                 "colapsava nas linhas de plantio (309 superpixels em média, último no teto). "
+                 "O SLICO dá ~480 superpixels que se curvam nas bordas fortes (compacidade 0,64): "
+                 "3.º no teto corrigido e 5.º com o classificador, empatado com o 1.º.")
 
     # ── 5. NIR ──────────────────────────────────────────────────
     with tabs[4]:
@@ -879,9 +870,9 @@ def page_classifier():
                                         "Superpixels/tile": "{:.0f}"}, decimal=","),
                      hide_index=True, width="stretch")
         takeaway("O classificador é o gargalo: cada método retém só 21–24% do próprio teto. "
-                 "A ordem do teto não se mantém (Spearman 0,18): a grade, 3.ª no teto, fica em "
-                 "último, pior que o 1.º com 95% de confiança, junto de Felzenszwalb, Watershed "
-                 "e SLIC. SEEDS, Quickshift, DISF, ISF, RSS e SNIC estão empatados.")
+                 "A ordem do teto não se mantém (Spearman 0,19): a grade, 3.ª no teto, fica em "
+                 "último, pior que o 1.º com 95% de confiança, junto de Felzenszwalb e "
+                 "Watershed. SEEDS, Quickshift, DISF, ISF, SLIC, RSS e SNIC estão empatados.")
 
     # ── Ao vivo ────────────────────────────────────────────────
     with tabs[1]:

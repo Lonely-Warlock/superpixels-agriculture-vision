@@ -59,7 +59,7 @@ class MethodInfo:
 
 
 METHODS: dict[str, MethodInfo] = {m.name: m for m in [
-    MethodInfo("SLIC", "Clustering por vizinhança", "scikit-image", True,
+    MethodInfo("SLIC", "Clustering por vizinhança (SLICO)", "scikit-image", False,
                "Achanta et al., TPAMI 2012"),
     MethodInfo("SNIC", "Clustering dinâmico", "pysnic", True,
                "Achanta & Süsstrunk, CVPR 2017"),

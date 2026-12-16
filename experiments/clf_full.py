@@ -30,9 +30,23 @@ METHODS = ["SLIC", "SNIC", "GRID", "Felzenszwalb", "Watershed", "Quickshift",
            "SEEDS", "DISF", "ISF", "RSS"]
 
 
+def _shard_files(feats: Path, split: str, m: str) -> list:
+    """Blocos que contêm o método m. Uma pasta dedicada (por exemplo
+    feats/val/slico) substitui a extração conjunta (feats/val/all) para
+    esse método; assim o SLICO entra no lugar do SLIC da v5 sem apagar nada."""
+    has = []
+    for d in sorted(p for p in (feats / split).iterdir() if p.is_dir()):
+        fs = sorted(d.glob("shard_*[0-9].npz"))
+        if fs and f"{m}__vc" in np.load(fs[0]).files:
+            has.append((d.name, fs))
+    if len(has) > 1:
+        has = [h for h in has if h[0] != "all"]
+    return [f for _, fs in has for f in fs]
+
+
 def load_method(feats: Path, split: str, m: str, with_x: bool = True) -> dict:
     acc = {k: [] for k in ("X", "vc", "gt", "tile", "time")}
-    for f in sorted((feats / split).glob("*/shard_*[0-9].npz")):
+    for f in _shard_files(feats, split, m):
         z = np.load(f)
         if f"{m}__vc" not in z.files:
             continue

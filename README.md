@@ -16,7 +16,7 @@ O repositório tem duas partes:
   Também exibe o ranking final e, com os CSVs do experimento, o mIoU por escala e o IoU por classe.
 - **Achados** (página da interface): os seis resultados centrais do TCC, um por aba —
   a grade vence porque o mIoU mede vazamento, o vazamento visto num tile, o efeito da
-  classe, o SLIC da v4 que virava grade (e a correção), o NIR e a inversão com gabarito exato. Funciona sem o
+  classe, o SLIC da v4 que virava grade (e a correção com o SLICO), o NIR e a inversão com gabarito exato. Funciona sem o
   dataset; com ele, a aba de vazamento usa o tile real de *endrow* do artigo.
 - **Classificador** (página da interface): o experimento da versão corrigida — cada
   superpixel é classificado por um modelo treinado e os métodos são comparados pelo
@@ -29,15 +29,19 @@ O repositório tem duas partes:
 
 - **SLIC corrigido.** Na versão entregue à banca (v4) o SLIC recebia RGBN com m = 10; como o
   scikit-image reescala a entrada para [0, 1] e só converte para Lab com 3 canais, ele
-  devolvia a grade de inicialização. Agora o Lab(+NIR) é montado antes e m vale em unidades
-  Lab (`methods/tier1_skimage.py`; `SLIC_v4` reproduz a versão antiga). O SNIC usa `pysnic`.
+  devolvia a grade de inicialização. Com m = 10 em unidades Lab (v5), ele colapsava nas linhas
+  de plantio finas (17 superpixels para k = 500 num tile; 31% dos tiles da subamostra com
+  menos de 250), como o SLIC do OpenCV. A versão final usa o **SLICO** (variante sem
+  parâmetro de Achanta et al.) sobre o Lab (`methods/tier1_skimage.py`; `SLIC_v4` e `SLIC_v5`
+  reproduzem as versões antigas). O SNIC usa `pysnic`.
 - **Reavaliação** dos 10 métodos com as correções em 500 tiles do val, k = 500
-  (`experiments/reeval.py`; `demo/data/ranking_corrigido_500.csv`): SNIC 1.º, GRID 2.º.
+  (`experiments/reeval.py`; `demo/data/ranking_corrigido_500.csv`): SNIC 1.º, GRID 2.º,
+  SLIC 3.º.
 - **Classificação de superpixels** (`experiments/clf_features.py`, `clf_full.py`,
   `clf_export.py`): 5.000 tiles de treino e as 18.334 imagens do val, talhões distintos, um
   HistGradientBoosting por anomalia sobre 40 atributos. O classificador retém só 21–24% do
-  teto (mIoU-a 0,181–0,193). A ordem do teto não se mantém (Spearman 0,18): o GRID fica em
-  último e o SEEDS lidera, com seis métodos empatados (`demo/data/classificador/`).
+  teto (mIoU-a 0,181–0,192). A ordem do teto não se mantém (Spearman 0,19): o GRID fica em
+  último e o SEEDS lidera, com sete métodos empatados, entre eles o SLIC (`demo/data/classificador/`).
 
 ![Página Classificador](docs/classificador.png)
 
@@ -140,7 +144,7 @@ e `results_miou.csv` gerados pelo experimento — normalmente `results/rgbn/`.
 
 | Método | Categoria (Barcelos et al., 2024) | Implementação | Usa NIR |
 |---|---|---|---|
-| SLIC | Clustering por vizinhança | scikit-image | sim |
+| SLIC (SLICO) | Clustering por vizinhança | scikit-image | não (Lab) |
 | SNIC | Clustering dinâmico | pysnic | sim |
 | GRID | Grade regular (baseline) | NumPy | não |
 | Felzenszwalb | Grafo / MST | scikit-image | não |
@@ -232,8 +236,6 @@ posição no mIoU (Score final).
 - **Watershed com CO > 1** indica artefato na estimativa de perímetro de regiões pequenas
   (média não ponderada do `regionprops`). `evaluation.metrics.compactness_schick` calcula a
   compacidade ponderada por área, que fica em [0, 1].
-- **SLIC corrigido gera menos superpixels que o pedido** (cerca de 300 para k = 500): na
-  textura periódica das lavouras, a etapa de conectividade do scikit-image funde fragmentos.
 - **mIoU com fundo constante**: o canal de fundo vale sempre 1 e infla o mIoU; as análises
   novas reportam também o mIoU só das anomalias (`mIoUa_*`).
 - **Felzenszwalb, k = 200**: cerca de 36% das imagens rodaram com 10 tentativas de

@@ -41,9 +41,10 @@ class SLIC(SuperpixelMethod):
     """
     Simple Linear Iterative Clustering (Achanta et al., TPAMI 2012).
 
-    Entrada: RGB convertido para CIELAB; com 4 canais o NIR entra como 4.ª
-    dimensão reescalado para [0, 100] (mesma faixa de L*), como no SNIC.
-    A compacidade m é a do artigo original, em unidades Lab (padrão m = 10).
+    Entrada: RGB convertido para CIELAB, como no artigo original. O NIR
+    fica de fora por padrão (`use_nir=True` o anexa como 4.ª dimensão em
+    [0, 100]); com ele o SLIC fica irregular onde o NIR tem textura.
+    Variante SLICO (sem parâmetro): m adaptado a cada superpixel.
 
     Correção (dez/2026): o scikit-image reescala a entrada inteira para
     [0, 1] antes do agrupamento e só converte para Lab quando há exatamente
@@ -53,16 +54,29 @@ class SLIC(SuperpixelMethod):
     Lab(+NIR) é montado antes e m é dividido pela amplitude dos atributos,
     o que desfaz a reescala e devolve o SLIC ao regime do artigo original.
     `legacy=True` reproduz a versão antiga.
+
+    Segunda correção (dez/2026): com m fixo = 10, o SLIC degenera nas
+    lavouras com linhas de plantio finas. Os centros se prendem às linhas e
+    a etapa de conectividade funde tudo em poucas faixas (17 superpixels
+    para k = 500; 2 com o NIR; 31% dos tiles da subamostra com menos de
+    250). O SLIC de referência do OpenCV faz o mesmo. Por isso o padrão
+    passa a ser o SLICO (`slic_zero=True`), a variante sem parâmetro dos
+    mesmos autores (Achanta et al., TPAMI 2012), que adapta m a cada
+    superpixel pela maior distância de cor observada nele.
+    `slic_zero=False, use_nir=True` reproduz a versão v5 (Lab+NIR, m = 10).
     """
 
     name = "SLIC"
 
     def __init__(self, n_superpixels: int, compactness: float = 10.0,
-                 enforce_connectivity: bool = True, legacy: bool = False, **kwargs):
+                 enforce_connectivity: bool = True, legacy: bool = False,
+                 slic_zero: bool = True, use_nir: bool = False, **kwargs):
         super().__init__(n_superpixels, **kwargs)
         self.compactness = compactness
         self.enforce_connectivity = enforce_connectivity
         self.legacy = legacy
+        self.slic_zero = slic_zero
+        self.use_nir = use_nir
 
     def segment(self, image: np.ndarray) -> np.ndarray:
         if self.legacy:
@@ -73,11 +87,12 @@ class SLIC(SuperpixelMethod):
             return _relabel(labels)
         from skimage.color import rgb2lab
         feats = rgb2lab(image[..., :3].astype(np.uint8))
-        if image.ndim == 3 and image.shape[-1] >= 4:
+        if self.use_nir and image.ndim == 3 and image.shape[-1] >= 4:
             feats = np.dstack([feats, image[..., 3].astype(np.float64) / 255.0 * 100.0])
         span = float(feats.max() - feats.min()) or 1.0
         labels = slic(feats, n_segments=self.n_superpixels,
                       compactness=self.compactness / span,
+                      slic_zero=self.slic_zero,
                       enforce_connectivity=self.enforce_connectivity,
                       channel_axis=-1, convert2lab=False, start_label=0)
         return _relabel(labels)
@@ -354,4 +369,27 @@ class SLIC_v4(SLIC):
 
     def __init__(self, n_superpixels: int, **kwargs):
         kwargs["legacy"] = True
+        super().__init__(n_superpixels, **kwargs)
+
+
+@register
+class SLIC_v5(SLIC):
+    """SLIC como na v5 do artigo (Lab+NIR, m = 10 fixo): degenera nas linhas de plantio."""
+
+    name = "SLIC_v5"
+
+    def __init__(self, n_superpixels: int, **kwargs):
+        kwargs["slic_zero"] = False
+        kwargs["use_nir"] = True
+        super().__init__(n_superpixels, **kwargs)
+
+
+@register
+class SLIC_LabNIR(SLIC):
+    """SLICO com Lab+NIR, para comparação com o padrão (só Lab)."""
+
+    name = "SLIC_LabNIR"
+
+    def __init__(self, n_superpixels: int, **kwargs):
+        kwargs["use_nir"] = True
         super().__init__(n_superpixels, **kwargs)

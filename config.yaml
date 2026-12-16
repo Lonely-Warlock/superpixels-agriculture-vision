@@ -42,7 +42,7 @@ method_params:
   SLIC:
     compactness: 10
     enforce_connectivity: true
-    channel_axis: -1       # usa os 4 canais
+    channel_axis: -1       # SLICO em Lab (ver methods/tier1_skimage.py)
   SNIC:
     compactness: 10
     channel_axis: -1
