@@ -540,7 +540,7 @@ def page_findings():
     sample, skey, fcls, is_real = findings_sample()
 
     tabs = st.tabs(["1 · Compactos vencem", "2 · Vazamento", "3 · Depende da classe",
-                    "4 · SLIC corrigido", "5 · NIR", "6 · Gabarito exato"])
+                    "4 · SLIC e SLICO", "5 · NIR", "6 · Gabarito exato"])
 
     # ── 1. Os compactos vencem porque o mIoU mede vazamento ────
     with tabs[0]:
@@ -677,9 +677,9 @@ def page_findings():
         cols = st.columns(4, gap="small")
         for col, (name, seg) in zip(cols, (
                 ("GRID", cached_segment(skey, "GRID", _sample=sample)),
-                ("SLIC v4 (RGBN, m = 10)", cached_segment(skey, "SLIC_v4", _sample=sample)),
-                ("SLIC v5 (Lab+NIR, m = 10)", cached_segment(skey, "SLIC_v5", _sample=sample)),
-                ("SLIC final (SLICO, Lab)", cached_segment(skey, "SLIC", _sample=sample)))):
+                ("SLIC em RGBN, sem Lab (m = 10)", cached_segment(skey, "SLIC_v4", _sample=sample)),
+                ("SLIC em Lab+NIR (m = 10)", cached_segment(skey, "SLIC_v5", _sample=sample)),
+                ("SLICO em Lab", cached_segment(skey, "SLIC", _sample=sample)))):
             with col:
                 st.image(viz.boundaries(sample.rgb, seg), width="stretch")
                 st.markdown(f"**{name}**  \n{int(seg.max()) + 1} superpixels · "
