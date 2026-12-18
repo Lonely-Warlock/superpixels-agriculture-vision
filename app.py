@@ -382,21 +382,21 @@ def page_results():
     corrected = False
     if results_dir is None:
         version = st.segmented_control(
-            "Versão", ["Corrigida (500 tiles)", "Artigo v4 (18.334 imagens)"],
-            default="Corrigida (500 tiles)", key="res_version")
-        corrected = version != "Artigo v4 (18.334 imagens)"
+            "Versão", ["Atual (18.334 imagens)", "Versão da banca (v4)"],
+            default="Atual (18.334 imagens)", key="res_version")
+        corrected = version != "Versão da banca (v4)"
         if corrected:
-            st.info("Métricas de superpixel com SLIC e SNIC corrigidos: os 10 métodos em "
-                    "500 tiles sorteados do val (245 talhões), k = 500, mesmo protocolo da "
-                    "v4. Para os 8 métodos não afetados, a ordem coincide com a das 18.334 "
-                    "imagens (Spearman 0,93–0,98). O experimento com classificador (página "
-                    "Classificador) usa as 18.334 imagens do val.")
-            rank = pd.read_csv(core.DEMO_DATA / "ranking_corrigido_500.csv")
+            st.info("Os 10 métodos nas 18.334 imagens do val, média de k = 200, 500 e 1000, "
+                    "com o SLIC (SLICO em Lab), o SNIC (pysnic) e o Quickshift refeitos no "
+                    "conjunto completo. O experimento com classificador (página "
+                    "Classificador) usa as mesmas 18.334 imagens.")
+            rank = core.load_bundled_ranking()
         else:
             st.warning("Ranking da versão entregue à banca: 18.334 imagens, média de "
                        "k = 200, 500 e 1000. As linhas de SLIC e SNIC não representam os "
-                       "métodos — o SLIC equivalia a uma grade e o SNIC recorria ao SLIC.")
-            rank = core.load_bundled_ranking()
+                       "métodos — o SLIC equivalia a uma grade e o SNIC recorria ao SLIC — e "
+                       "o Quickshift usou uma subamostra de 2.000 imagens.")
+            rank = pd.read_csv(core.DEMO_DATA / "ranking_banca_v4.csv")
         sp = mi = None
     else:
         sp, mi = cached_results(str(results_dir))
@@ -449,7 +449,7 @@ def page_results():
     fig.update_layout(height=430, margin=dict(l=10, r=10, t=10, b=10))
     st.plotly_chart(fig, theme="streamlit", config={"displayModeBar": False})
     st.caption("Os métodos path-based (DISF, RSS, ISF) seguem melhor as bordas, mas "
-               "geram regiões irregulares; os compactos (GRID, SNIC) têm o maior mIoU do "
+               "geram regiões irregulares; os de forma controlada (SNIC, SLIC, GRID) têm o maior mIoU do "
                "teto. Com classificador, essa ordem não se mantém e o GRID fica em último (página "
                "Classificador). Pontos sobrepostos são agrupados num único rótulo.")
 
@@ -479,11 +479,12 @@ def page_results():
 
     with st.expander("Cuidados na interpretação"):
         st.markdown(
-            "- **SNIC**: no experimento original o wrapper caiu no SLIC (o scikit-image "
-            "não tem SNIC), por isso os números são idênticos. A interface já usa o "
-            "SNIC real (pacote `pysnic`); o experimento precisa ser refeito para ele.\n"
+            "- **SNIC e SLIC**: na versão da banca, o SNIC caía no SLIC (o scikit-image "
+            "não tem SNIC) e o SLIC equivalia a uma grade. Na versão atual, os dois foram "
+            "refeitos nas 18.334 imagens com o SNIC real (`pysnic`) e o SLICO em Lab.\n"
             "- **mIoU é um teto**: os superpixels recebem rótulos do próprio gabarito.\n"
-            "- **Quickshift** foi avaliado em uma subamostra fixa de 2.000 imagens.\n"
+            "- **mIoU-a** (média só das anomalias) existe apenas para os métodos refeitos; "
+            "o mIoU inclui um canal de fundo com IoU 1.\n"
             "- **Watershed com CO > 1** indica artefato na estimativa de perímetro.\n"
             "- Só SNIC e Watershed usam o canal NIR; o SLIC (SLICO) usa o Lab.")
 
@@ -538,29 +539,27 @@ def page_findings():
     have = F.available()
     sample, skey, fcls, is_real = findings_sample()
 
-    tabs = st.tabs(["1 · A grade vence", "2 · Vazamento", "3 · Depende da classe",
+    tabs = st.tabs(["1 · Compactos vencem", "2 · Vazamento", "3 · Depende da classe",
                     "4 · SLIC corrigido", "5 · NIR", "6 · Gabarito exato"])
 
-    # ── 1. A grade vence porque o mIoU mede vazamento ──────────
+    # ── 1. Os compactos vencem porque o mIoU mede vazamento ────
     with tabs[0]:
-        st.subheader("A grade regular vence — e o mIoU acompanha o UE, não o BR")
+        st.subheader("No teto, SNIC, SLIC e grade vencem — e o mIoU acompanha o UE, não o BR")
         r, rho_ue, rho_br = F.leakage()
         c1, c2 = st.columns(2, gap="large")
         for col, x, xlab, rho in ((c1, "UE", "UE (vazamento) ← menor é melhor", rho_ue),
                                   (c2, "BR", "BR (aderência às bordas) →", rho_br)):
             with col:
-                key_m = {"GRID", "SLIC / SNIC", "DISF", "Felzenszwalb", "RSS"}
+                key_m = {"GRID", "SLIC", "SNIC", "DISF", "Felzenszwalb", "RSS"}
                 lab = r["Método"].where(r["Método"].isin(key_m), "")
                 fig = px.scatter(r, x=x, y="mIoU", text=lab, color="Método",
                                  color_discrete_map=METHOD_COLORS,
                                  hover_name="Método", hover_data={"Método": False},
                                  labels={x: xlab, "mIoU": "mIoU →"})
-                pos = {"GRID": "top right", "SLIC / SNIC": "top left", "DISF": "bottom right",
+                pos = {"GRID": "top right", "SLIC": "top left", "SNIC": "bottom left", "DISF": "bottom right",
                        "RSS": "bottom left", "Felzenszwalb": "top right"}
                 fig.update_traces(marker=dict(size=11, line=dict(width=2, color=P["ring"])),
                                   textfont=dict(size=12))
-                if x == "BR":
-                    pos["SLIC / SNIC"] = "bottom right"
                 for tr in fig.data:
                     tr.textposition = pos.get(tr.name, "top center")
                 lo, hi = r[x].min(), r[x].max()
@@ -576,9 +575,8 @@ def page_findings():
                  "UE. Com a rotulagem por maioria, todo pixel que um superpixel leva para "
                  "o lado errado da borda do **gabarito** vira erro. Seguir as bordas da "
                  "**imagem** (BR alto) não ajuda: DISF, RSS e ISF delineiam melhor e ficam "
-                 "no meio do ranking. SNIC e SLIC aparecem juntos porque, no experimento "
-                 "publicado, o SNIC caiu no SLIC. Passe o mouse sobre os pontos para ver "
-                 "os demais métodos.")
+                 "no meio do ranking. Passe o mouse sobre os pontos para ver os demais "
+                 "métodos.")
 
     # ── 2. Vazamento, visto num tile ────────────────────────────
     with tabs[1]:
@@ -703,12 +701,12 @@ def page_findings():
                  "configuração: 484 superpixels quadrados, compacidade 0,86. Com m fixo, o SLIC "
                  "colapsava nas linhas de plantio (309 superpixels em média, último no teto). "
                  "O SLICO dá ~480 superpixels que se curvam nas bordas fortes (compacidade 0,64): "
-                 "3.º no teto corrigido e 5.º com o classificador, empatado com o 1.º.")
+                 "2.º no ranking das 18.334 imagens e 5.º com o classificador, empatado com o 1.º.")
 
     # ── 5. NIR ──────────────────────────────────────────────────
     with tabs[4]:
         st.subheader("O NIR, como canal extra, não melhorou nenhum método")
-        if all(have[k] for k in ("slic", "real", "real_nir", "escala", "nir")):
+        if all(have[k] for k in ("real", "real_nir", "escala", "nir")):
             d = F.nir_effect()
             fig = px.bar(d, x="delta", y="Método", color="Dados", orientation="h",
                          barmode="group", error_x="ic",
@@ -719,14 +717,14 @@ def page_findings():
             fig.update_layout(height=330, margin=dict(l=10, r=10, t=10, b=10),
                               legend=dict(orientation="h", y=1.12, x=0))
             st.plotly_chart(fig, theme="streamlit", config=PLOT_CFG)
-            st.caption("Cada par muda só o 4.º canal: SLIC com Lab contra Lab+NIR (m = 0,1), "
+            st.caption("Cada par muda só o 4.º canal: SLIC (SLICO) com Lab contra Lab+NIR, "
                        "SNIC com Lab contra Lab+NIR e Watershed com gradiente sobre RGB contra "
                        "RGBN. Barras de erro: IC de 95% da diferença pareada.")
-        takeaway("Nos 190 tiles reais o NIR deixou o SNIC igual e piorou SLIC e Watershed em "
-                 "1 a 2 pontos; o único ganho foi em planter skip no SNIC. Nos tiles "
-                 "sintéticos, em que o NIR separa a deficiência nutricional por construção, "
-                 "os métodos melhoram. O limite está no dado: o NIR real realça sobretudo a "
-                 "textura das linhas de plantio.")
+        takeaway("Nos 190 tiles reais o NIR deixou SNIC e SLICO praticamente iguais (diferenças "
+                 "não significativas) e piorou o Watershed em 1,2 ponto; os ganhos ficaram em "
+                 "planter skip. Nos tiles sintéticos, em que o NIR separa a deficiência "
+                 "nutricional por construção, os três métodos melhoram nessa classe. O limite "
+                 "está no dado: o NIR real realça sobretudo a textura das linhas de plantio.")
 
     # ── 6. Gabarito exato ───────────────────────────────────────
     with tabs[5]:
@@ -749,7 +747,7 @@ def page_findings():
                        "bordas da imagem.")
         takeaway("Se a vantagem da grade vem da forma das anotações, ela deve sumir quando o "
                  "gabarito é exato. Com superpixels grandes (k = 200) os métodos compactos "
-                 "ainda vencem; com k = 1000, SNIC, Felzenszwalb, SEEDS e RSS passam à "
+                 "ainda vencem; com k = 1000, SNIC, SLIC (SLICO) e Felzenszwalb passam à "
                  "frente e a grade cai para as últimas posições. O melhor método depende "
                  "de como o gabarito foi desenhado.")
 
@@ -802,12 +800,12 @@ def page_classifier():
     st.caption("Experimento da correção: cada superpixel é classificado por um modelo "
                "treinado, e os métodos de superpixel são comparados pelo desempenho desse "
                "modelo. O rótulo pelo gabarito (cobertura ≥ τ), usado no artigo v4, vira o "
-               "teto de cada método (oráculo).")
+               "teto de cada método.")
     c1, c2, c3 = st.columns(3)
     c1.markdown("**1 · Segmentar**  \nk = 500 superpixels por tile, entrada RGBN.")
     c2.markdown("**2 · Classificar**  \n40 atributos por superpixel → um modelo por "
                 "anomalia (gradient boosting), igual para todos os métodos.")
-    c3.markdown("**3 · Comparar**  \nIoU em pixels contra o gabarito, ao lado do oráculo "
+    c3.markdown("**3 · Comparar**  \nIoU em pixels contra o gabarito, ao lado do teto "
                 "nos mesmos tiles.")
     r, b, c, v4 = clf_tables()
     tabs = st.tabs(["Resultados", "Ao vivo", "Por classe", "Protocolo"])
@@ -820,7 +818,7 @@ def page_classifier():
                   help=f"mIoU-a {best['mIoU_a_clf']:.3f}".replace(".", ","))
         m2.metric("mIoU-a com classificador",
                   f"{r['mIoU_a_clf'].min():.3f} – {r['mIoU_a_clf'].max():.3f}".replace(".", ","))
-        m3.metric("mIoU-a do oráculo",
+        m3.metric("mIoU-a do teto",
                   f"{r['mIoU_a_oracle'].min():.2f} – {r['mIoU_a_oracle'].max():.2f}".replace(".", ","))
         m4.metric("Fração do teto retida",
                   f"{r['retencao'].min()*100:.0f} – {r['retencao'].max()*100:.0f}%")
@@ -850,7 +848,7 @@ def page_classifier():
             for _, x in order.iterrows():
                 col = (P["series1"] if x["pos_clf"] < x["pos_oracle"] else
                        P["methods"]["SNIC"] if x["pos_clf"] > x["pos_oracle"] else P["muted"])
-                fig.add_scatter(x=["oráculo", "classificador"],
+                fig.add_scatter(x=["teto", "classificador"],
                                 y=[x["pos_oracle"], x["pos_clf"]], mode="lines+markers+text",
                                 line=dict(color=col, width=2.5), marker=dict(size=8),
                                 text=[x["method"], x["method"]],
@@ -863,10 +861,10 @@ def page_classifier():
         show = r[["pos_clf", "method", "mIoU_a_clf", "mIoU_a_oracle", "retencao",
                   "pos_oracle", "sp_por_tile"]].rename(columns={
             "pos_clf": "Posição", "method": "Método", "mIoU_a_clf": "mIoU-a classificador",
-            "mIoU_a_oracle": "mIoU-a oráculo", "retencao": "Retém do teto",
-            "pos_oracle": "Posição no oráculo", "sp_por_tile": "Superpixels/tile"})
+            "mIoU_a_oracle": "mIoU-a teto", "retencao": "Retém do teto",
+            "pos_oracle": "Posição no teto", "sp_por_tile": "Superpixels/tile"})
         st.dataframe(show.style.format({"mIoU-a classificador": "{:.3f}",
-                                        "mIoU-a oráculo": "{:.3f}", "Retém do teto": "{:.0%}",
+                                        "mIoU-a teto": "{:.3f}", "Retém do teto": "{:.0%}",
                                         "Superpixels/tile": "{:.0f}"}, decimal=","),
                      hide_index=True, width="stretch")
         takeaway("O classificador é o gargalo: cada método retém só 21–24% do próprio teto. "
@@ -932,7 +930,7 @@ def page_classifier():
                               caption=f"Gabarito · {core.CLASS_LABELS[focus]}")
                 cols[1].image(viz.class_overlay(viz.boundaries(rgb, seg), gt, orc),
                               width="stretch",
-                              caption=f"Oráculo (cobertura ≥ 0,5) · IoU {iou(orc, gt):.2f}"
+                              caption=f"Teto (cobertura ≥ 0,5) · IoU {iou(orc, gt):.2f}"
                               .replace(".", ","))
                 cols[2].image(viz.class_overlay(rgb, gt, clf), width="stretch",
                               caption=f"Classificador · IoU {iou(clf, gt):.2f}".replace(".", ","))
@@ -952,10 +950,10 @@ def page_classifier():
                     j = CLASSES.index(x)
                     g = sample.labels[x] & valid
                     rows.append({"Classe": core.CLASS_LABELS[x],
-                                 "IoU oráculo": iou(_to_mask(seg, kept, gtc[:, j] / np.maximum(vc, 1) >= 0.5, valid), g),
+                                 "IoU teto": iou(_to_mask(seg, kept, gtc[:, j] / np.maximum(vc, 1) >= 0.5, valid), g),
                                  "IoU classificador": iou(_to_mask(seg, kept, pred[x], valid), g)})
                 st.dataframe(pd.DataFrame(rows).style.format(
-                    {"IoU oráculo": "{:.2f}", "IoU classificador": "{:.2f}"}, decimal=","),
+                    {"IoU teto": "{:.2f}", "IoU classificador": "{:.2f}"}, decimal=","),
                     hide_index=True)
 
     # ── Por classe ─────────────────────────────────────────────

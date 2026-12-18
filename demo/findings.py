@@ -35,28 +35,33 @@ def available() -> dict[str, bool]:
     return {n: (CONTROLLED / f"{n}.csv").exists() for n in names}
 
 
-def _csv(name: str) -> pd.DataFrame:
-    return pd.read_csv(CONTROLLED / f"{name}.csv")
+TEN = ["GRID", "SLIC", "SNIC", "Felzenszwalb", "Watershed", "Quickshift", "SEEDS",
+       "ISF", "DISF", "RSS"]
+
+
+def _csv(name: str, ten: bool = False) -> pd.DataFrame:
+    """CSV de results/controlled/. Com ten=True, só os dez métodos do artigo
+    (o SLIC é o SLICO; SLIC_v4 e SLIC_LabNIR ficam de fora)."""
+    df = pd.read_csv(CONTROLLED / f"{name}.csv")
+    return df[df["method"].isin(TEN)] if ten else df
 
 
 # ── Achado 1: o mIoU mede vazamento ─────────────────────────────
 
 def leakage() -> tuple[pd.DataFrame, float, float]:
-    """Ranking publicado + Spearman(UE, mIoU) e Spearman(BR, mIoU) sobre os 10 métodos,
-    como no artigo. No gráfico, SNIC e SLIC (idênticos no experimento) viram um ponto."""
+    """Ranking publicado (18.334 imagens, k = 200, 500 e 1000) + Spearman(UE, mIoU) e
+    Spearman(BR, mIoU) sobre os 10 métodos, como no artigo."""
     full = load_bundled_ranking()
     rho_ue = spearmanr(-full["UE"], full["mIoU"]).statistic
     rho_br = spearmanr(full["BR"], full["mIoU"]).statistic
-    r = full[full["Método"] != "SNIC"].copy()
-    r.loc[r["Método"] == "SLIC", "Método"] = "SLIC / SNIC"
-    return r, float(rho_ue), float(rho_br)
+    return full.copy(), float(rho_ue), float(rho_br)
 
 
 # ── Achado 3: depende da classe ─────────────────────────────────
 
 def iou_by_class_real() -> tuple[pd.DataFrame, pd.Series]:
     """IoU médio por classe e método na subamostra real (k = 500)."""
-    df = _csv("real")
+    df = _csv("real", ten=True)
     cols = [c for c in df.columns if c.startswith("iou_")]
     t = df.groupby("method")[cols].mean()
     t.columns = [c[4:] for c in cols]
@@ -67,7 +72,7 @@ def iou_by_class_real() -> tuple[pd.DataFrame, pd.Series]:
 
 
 def miou_a_real() -> pd.Series:
-    return _csv("real").groupby("method")["mIoUa_t5"].mean().sort_values(ascending=False)
+    return _csv("real", ten=True).groupby("method")["mIoUa_t5"].mean().sort_values(ascending=False)
 
 
 # ── Achado 4: o SLIC virou uma grade ────────────────────────────
@@ -89,17 +94,15 @@ def _paired(a: pd.DataFrame, b: pd.DataFrame, col: str = "mIoUa_t5"):
 
 
 def nir_effect() -> pd.DataFrame:
-    """Δ mIoU-a (com NIR − sem NIR) para SLIC (m = 0,1), SNIC e Watershed."""
+    """Δ mIoU-a (com NIR − sem NIR) para SLIC (SLICO: Lab+NIR × Lab), SNIC e Watershed."""
     rows = []
-    slic = _csv("slic")
     real, real_rgb = _csv("real"), _csv("real_nir")
     syn, syn_rgb = _csv("escala"), _csv("nir")
     syn, syn_rgb = syn[syn.k == 500], syn_rgb[syn_rgb.k == 500]
     for src, a_df, b_df, label in (("real", real, real_rgb, "Tiles reais"),
                                    ("sintetico", syn, syn_rgb, "Tiles sintéticos")):
-        s = slic[(slic.src == src) & (slic.m == 0.1)]
         pairs = {
-            "SLIC (m = 0,1)": (s[s.input == "Lab+NIR"], s[s.input == "Lab"]),
+            "SLIC (SLICO)": (a_df[a_df.method == "SLIC_LabNIR"], a_df[a_df.method == "SLIC"]),
             "SNIC": (a_df[a_df.method == "SNIC"], b_df[b_df.method == "SNIC"]),
             "Watershed": (a_df[a_df.method == "Watershed"],
                           b_df[b_df.method == "Watershed"]),
@@ -114,5 +117,5 @@ def nir_effect() -> pd.DataFrame:
 # ── Achado 6: com gabarito exato, a ordem se inverte ────────────
 
 def scale_synthetic() -> pd.DataFrame:
-    df = _csv("escala")
+    df = _csv("escala", ten=True)
     return df.groupby(["method", "k"])["mIoUa_t5"].mean().reset_index()

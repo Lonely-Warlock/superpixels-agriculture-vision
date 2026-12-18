@@ -34,9 +34,12 @@ O repositório tem duas partes:
   menos de 250), como o SLIC do OpenCV. A versão final usa o **SLICO** (variante sem
   parâmetro de Achanta et al.) sobre o Lab (`methods/tier1_skimage.py`; `SLIC_v4` e `SLIC_v5`
   reproduzem as versões antigas). O SNIC usa `pysnic`.
-- **Reavaliação** dos 10 métodos com as correções em 500 tiles do val, k = 500
-  (`experiments/reeval.py`; `demo/data/ranking_corrigido_500.csv`): SNIC 1.º, GRID 2.º,
-  SLIC 3.º.
+- **SLIC, SNIC e Quickshift refeitos nas 18.334 imagens** do val, k ∈ {200, 500, 1000}
+  (`experiments/reeval.py`, `experiments/ranking_completo.py`): o ranking do experimento
+  principal (`demo/data/ranking_final.csv`) passa a ter os 10 métodos no conjunto completo,
+  com SNIC 1.º, SLIC 2.º e GRID 3.º. O ranking da versão da banca fica em
+  `demo/data/ranking_banca_v4.csv`. As análises complementares (`results/controlled/`) usam
+  o SLICO; `SLIC_v4` e `SLIC_LabNIR` aparecem como linhas extras nos CSVs.
 - **Classificação de superpixels** (`experiments/clf_features.py`, `clf_full.py`,
   `clf_export.py`): 5.000 tiles de treino e as 18.334 imagens do val, talhões distintos, um
   HistGradientBoosting por anomalia sobre 40 atributos. O classificador retém só 21–24% do
@@ -47,21 +50,21 @@ O repositório tem duas partes:
 
 ![Classificador: mIoU das anomalias e posição no teto × classificador](docs/figuras/classificador_ranking.png)
 
-## Principais resultados (versão v4)
+## Principais resultados
 
 Experimento principal: 18.334 imagens de validação × 10 métodos × k ∈ {200, 500, 1000}
-(490.545 segmentações), protocolo de Borlido et al. (2024) adaptado ao caso multirrótulo.
+(550.020 segmentações), protocolo de Borlido et al. (2024) adaptado ao caso multirrótulo.
 
-- **A grade regular (GRID) fica em primeiro lugar** (mIoU 0,912); métodos baseados em
-  caminho, como o DISF, têm o melhor *boundary recall* (0,553), mas ficam no meio do ranking
-  — o oposto do observado em desmatamento.
+- **No teto, SNIC, SLIC (SLICO) e a grade lideram** (mIoU 0,918, 0,914 e 0,912); métodos
+  baseados em caminho, como o DISF, têm o melhor *boundary recall* (0,553), mas ficam no meio
+  do ranking — o oposto do observado em desmatamento.
 - O mIoU com rotulagem por maioria ordena os métodos **exatamente como o UE** (Spearman
   ρ = 1,00): com anotações poligonais grosseiras, regiões compactas vazam menos.
 - Em classes estreitas e visíveis na imagem (*planter skip*, *waterway*) o **DISF lidera**
   (IoU 0,75 contra 0,49 da grade em *planter skip*).
 - O **NIR**, como canal adicional, não melhorou nenhum método nos dados reais.
-- Com quatro canais, o SLIC do scikit-image degenera para uma grade (ver
-  `experiments/slic_study.py`).
+- Com quatro canais, o SLIC do scikit-image degenera para uma grade; com m fixo, colapsa
+  nas linhas de plantio. O SLICO resolve os dois (ver `experiments/slic_study.py`).
 
 | | |
 |---|---|
@@ -228,9 +231,9 @@ posição no mIoU (Score final).
 
 ## Limitações conhecidas
 
-- **SLIC e SNIC no experimento de 18.334 imagens**: na v4 o SLIC equivalia a uma grade e o
-  SNIC caía no SLIC, por isso têm números idênticos em `demo/data/ranking_final.csv`. Os
-  valores corrigidos estão em `demo/data/ranking_corrigido_500.csv` (500 tiles, k = 500).
+- **Versão da banca (v4)**: o SLIC equivalia a uma grade e o SNIC caía no SLIC, por isso têm
+  números idênticos em `demo/data/ranking_banca_v4.csv`. A versão atual refez os dois (e o
+  Quickshift) nas 18.334 imagens.
 - **O mIoU do ranking é um teto**: os superpixels recebem rótulos do próprio gabarito. O
   desempenho de um classificador treinado está em `demo/data/classificador/`.
 - **Watershed com CO > 1** indica artefato na estimativa de perímetro de regiões pequenas

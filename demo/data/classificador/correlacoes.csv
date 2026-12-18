@@ -1,8 +1,8 @@
 comparacao,spearman
-clf × oráculo (mesmos tiles),0.18787878787878787
-clf × oráculo: IC95 bootstrap,[-0.05; 0.54]
-clf × BR (reavaliação 500 tiles),0.309090909090909
-clf × UE (reavaliação 500 tiles),-0.04242424242424241
-clf × CO (reavaliação 500 tiles),-0.6727272727272726
-clf × Reg (reavaliação 500 tiles),-0.06666666666666665
-clf × ScSP (reavaliação 500 tiles),0.08536744066467457
+clf × teto (mesmos tiles),0.18787878787878787
+clf × teto: IC95 bootstrap,[-0.05; 0.54]
+"clf × BR (18.334 imagens, média das 3 escalas)",0.309090909090909
+"clf × UE (18.334 imagens, média das 3 escalas)",-0.04242424242424241
+"clf × CO (18.334 imagens, média das 3 escalas)",-0.6363636363636362
+"clf × Reg (18.334 imagens, média das 3 escalas)",0.06666666666666665
+"clf × Score SP (18.334 imagens, média das 3 escalas)",0.12158110873601292
